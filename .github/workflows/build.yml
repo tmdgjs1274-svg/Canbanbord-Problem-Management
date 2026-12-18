@@ -11,6 +11,9 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+    defaults:
+      run:
+        working-directory: kanban-exe
     steps:
       - uses: actions/checkout@v4
 
@@ -30,10 +33,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: KanbanBoard
-          path: dist/KanbanBoard.exe
+          path: kanban-exe/dist/KanbanBoard.exe
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/KanbanBoard.exe
+          files: kanban-exe/dist/KanbanBoard.exe

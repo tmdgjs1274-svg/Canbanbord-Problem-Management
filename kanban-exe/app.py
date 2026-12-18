@@ -284,15 +284,99 @@ class Api:
         return {"ok": True, "name": os.path.basename(path)}
 
 
+WIN_DEFAULT = {"width": 1440, "height": 900, "x": None, "y": None, "maximized": False}
+
+
+def load_window_state():
+    state = dict(WIN_DEFAULT)
+    try:
+        with open(os.path.join(storage_dir(), "window.json"), encoding="utf-8") as f:
+            saved = json.load(f)
+        for k in state:
+            if k in saved:
+                state[k] = saved[k]
+    except (OSError, ValueError):
+        pass
+    state["width"] = max(960, min(int(state["width"] or 1440), 7680))
+    state["height"] = max(600, min(int(state["height"] or 900), 4320))
+    # 모니터를 바꿔서 창이 화면 밖으로 나가지 않도록 위치를 확인한다
+    try:
+        x, y = state["x"], state["y"]
+        if x is not None and y is not None:
+            visible = any(
+                sc.x - 100 <= x <= sc.x + sc.width - 200 and sc.y - 50 <= y <= sc.y + sc.height - 100
+                for sc in webview.screens
+            )
+            if not visible:
+                state["x"] = state["y"] = None
+    except Exception:
+        state["x"] = state["y"] = None
+    return state
+
+
+def save_window_state(state):
+    try:
+        with open(os.path.join(storage_dir(), "window.json"), "w", encoding="utf-8") as f:
+            json.dump(state, f)
+    except OSError:
+        pass
+
+
 def main():
-    webview.create_window(
+    state = load_window_state()
+    win = webview.create_window(
         APP_TITLE,
         resource_path(os.path.join("web", "index.html")),
         js_api=Api(),
-        width=1440,
-        height=900,
+        width=state["width"],
+        height=state["height"],
+        x=state["x"],
+        y=state["y"],
         min_size=(960, 600),
+        maximized=bool(state["maximized"]),
     )
+
+    # 화면 배율(DPI)에 따라 창 크기 단위가 달라도 켤 때마다 커지거나 작아지지 않게 맞춘다
+    ratio = {"v": 1.0}
+    asked = (state["width"], state["height"])
+
+    def on_shown():
+        try:
+            r = win.width / asked[0]
+            if 0.5 <= r <= 4:
+                ratio["v"] = r
+        except Exception:
+            pass
+
+    def on_resized(width, height):
+        if not state["maximized"]:
+            state["width"], state["height"] = round(width / ratio["v"]), round(height / ratio["v"])
+
+    def on_moved(x, y):
+        if not state["maximized"]:
+            state["x"], state["y"] = x, y
+
+    def on_maximized():
+        state["maximized"] = True
+
+    def on_restored():
+        state["maximized"] = False
+
+    def on_closing():
+        if not state["maximized"]:
+            try:
+                state["width"], state["height"] = round(win.width / ratio["v"]), round(win.height / ratio["v"])
+                state["x"], state["y"] = win.x, win.y
+            except Exception:
+                pass
+        save_window_state(state)
+
+    win.events.shown += on_shown
+    win.events.resized += on_resized
+    win.events.moved += on_moved
+    win.events.maximized += on_maximized
+    win.events.restored += on_restored
+    win.events.closing += on_closing
     # 화면 설정(알림 패널 접힘 등)이 꺼졌다 켜도 남도록 저장 공간을 고정한다
     webview.start(private_mode=False, storage_path=storage_dir())
 
